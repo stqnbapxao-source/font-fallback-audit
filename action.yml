@@ -1,0 +1,227 @@
+name: "StructMint i18n Font Fallback Audit"
+author: "StructMint"
+description: "Audit local TTF/OTF/WOFF2 cmap coverage and CSS @font-face unicode-range rules against i18n locales and HTML/text files."
+branding:
+  icon: "type"
+  color: "blue"
+
+inputs:
+  css:
+    description: "Optional path to a local CSS stylesheet containing @font-face rules"
+    required: false
+    default: ""
+  fonts:
+    description: "Optional local font file path(s) (.ttf/.otf/.woff/.woff2), separated by newline or comma"
+    required: false
+    default: ""
+  locales:
+    description: "Comma-separated i18n locale codes (for example: vi,pl,tr,de,fr,es,cs,ro)"
+    required: false
+    default: ""
+  html:
+    description: "Optional HTML file path(s) whose visible characters must be covered, separated by newline or comma"
+    required: false
+    default: ""
+  text_file:
+    description: "Optional UTF-8 text/Markdown file path(s) to check, separated by newline or comma"
+    required: false
+    default: ""
+  family:
+    description: "Optional CSS font-family name filter (used when css is specified)"
+    required: false
+    default: ""
+  asset_root:
+    description: "Optional root directory for leading-slash /fonts/... URLs inside CSS"
+    required: false
+    default: ""
+  diacritics_only:
+    description: "Set to 'true' to audit only non-ASCII diacritics for locale presets"
+    required: false
+    default: "false"
+  stack:
+    description: "Set to 'true' to combine multiple font files as one fallback stack"
+    required: false
+    default: "false"
+  check_variants:
+    description: "Set to 'false' to aggregate all weights/styles per CSS font-family"
+    required: false
+    default: "true"
+  fail_on_missing:
+    description: "Set to 'true' to fail the workflow step when missing glyphs are detected"
+    required: false
+    default: "true"
+  report_path:
+    description: "Optional path to write the Markdown audit report"
+    required: false
+    default: ""
+
+outputs:
+  has_missing:
+    description: "'true' if any target/locale check had missing glyphs"
+    value: ${{ steps.run_audit.outputs.has_missing }}
+  missing_entries:
+    description: "Total missing glyph entries across all checks"
+    value: ${{ steps.run_audit.outputs.missing_entries }}
+  unique_missing_codepoints:
+    description: "Distinct missing Unicode codepoints deduplicated across targets"
+    value: ${{ steps.run_audit.outputs.unique_missing_codepoints }}
+  targets_checked:
+    description: "Total target/check evaluations performed"
+    value: ${{ steps.run_audit.outputs.targets_checked }}
+  targets_failed:
+    description: "Count of target/check evaluations that failed"
+    value: ${{ steps.run_audit.outputs.targets_failed }}
+  exit_code:
+    description: "Raw font-fallback-audit CLI exit code (0 clean, 1 missing glyphs, 2 invalid input)"
+    value: ${{ steps.run_audit.outputs.exit_code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Install font-fallback-audit
+      shell: bash
+      run: |
+        python -m pip install --quiet --no-cache-dir "${GITHUB_ACTION_PATH}"
+
+    - name: Run deterministic font fallback audit
+      id: run_audit
+      shell: bash
+      env:
+        INPUT_CSS: ${{ inputs.css }}
+        INPUT_FONTS: ${{ inputs.fonts }}
+        INPUT_LOCALES: ${{ inputs.locales }}
+        INPUT_HTML: ${{ inputs.html }}
+        INPUT_TEXT_FILE: ${{ inputs.text_file }}
+        INPUT_FAMILY: ${{ inputs.family }}
+        INPUT_ASSET_ROOT: ${{ inputs.asset_root }}
+        INPUT_DIACRITICS_ONLY: ${{ inputs.diacritics_only }}
+        INPUT_STACK: ${{ inputs.stack }}
+        INPUT_CHECK_VARIANTS: ${{ inputs.check_variants }}
+        INPUT_FAIL_ON_MISSING: ${{ inputs.fail_on_missing }}
+        INPUT_REPORT_PATH: ${{ inputs.report_path }}
+      run: |
+        set -euo pipefail
+        TMP_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/font-fallback-audit.XXXXXX")"
+        trap 'rm -rf "$TMP_DIR"' EXIT
+        JSON_OUT="$TMP_DIR/audit.json"
+        MD_OUT="$TMP_DIR/audit.md"
+
+        set +e
+        python - "$JSON_OUT" "$MD_OUT" <<'PY'
+        import json
+        import os
+        import shutil
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        json_out = Path(sys.argv[1])
+        md_out = Path(sys.argv[2])
+
+        def split_paths(raw: str) -> list[str]:
+            items: list[str] = []
+            for line in raw.splitlines():
+                for part in line.split(","):
+                    cleaned = part.strip()
+                    if cleaned:
+                        items.append(cleaned)
+            return items
+
+        cmd = ["font-fallback-audit", "audit"]
+        protected: list[Path] = []
+
+        css_path = os.environ.get("INPUT_CSS", "").strip()
+        if css_path:
+            cmd.extend(["--css", css_path])
+            protected.append(Path(css_path))
+
+        for font_path in split_paths(os.environ.get("INPUT_FONTS", "")):
+            cmd.extend(["--font", font_path])
+            protected.append(Path(font_path))
+
+        locales = os.environ.get("INPUT_LOCALES", "").strip()
+        if locales:
+            cmd.extend(["--locales", locales])
+
+        for html_path in split_paths(os.environ.get("INPUT_HTML", "")):
+            cmd.extend(["--html", html_path])
+            protected.append(Path(html_path))
+
+        for txt_path in split_paths(os.environ.get("INPUT_TEXT_FILE", "")):
+            cmd.extend(["--text-file", txt_path])
+            protected.append(Path(txt_path))
+
+        family = os.environ.get("INPUT_FAMILY", "").strip()
+        if family:
+            cmd.extend(["--family", family])
+
+        asset_root = os.environ.get("INPUT_ASSET_ROOT", "").strip()
+        if asset_root:
+            cmd.extend(["--asset-root", asset_root])
+
+        if os.environ.get("INPUT_DIACRITICS_ONLY", "").strip().lower() == "true":
+            cmd.append("--diacritics-only")
+        if os.environ.get("INPUT_STACK", "").strip().lower() == "true":
+            cmd.append("--stack")
+        if os.environ.get("INPUT_CHECK_VARIANTS", "true").strip().lower() == "false":
+            cmd.append("--no-variants")
+
+        json_proc = subprocess.run([*cmd, "--format", "json", "--output", str(json_out)])
+        ec = json_proc.returncode
+
+        github_output = os.environ.get("GITHUB_OUTPUT", "")
+        if github_output:
+            with open(github_output, "a", encoding="utf-8") as fh:
+                fh.write(f"exit_code={ec}\n")
+
+        if ec not in (0, 1):
+            print(f"::error::font-fallback-audit failed with invalid input or runtime error (exit code {ec}).", file=sys.stderr)
+            sys.exit(ec)
+
+        md_proc = subprocess.run([*cmd, "--format", "markdown", "--output", str(md_out)])
+        if md_proc.returncode != ec or not md_out.is_file() or md_out.stat().st_size == 0:
+            print(f"::error::Markdown report generation failed or diverged from JSON audit (json={ec}, md={md_proc.returncode}).", file=sys.stderr)
+            sys.exit(2)
+
+        data = json.loads(json_out.read_text(encoding="utf-8"))
+        summary = data["summary"]
+        for src in data.get("audited_sources", []):
+            if not src.startswith(("http://", "https://", "data-uri:")):
+                protected.append(Path(src))
+
+        if github_output:
+            with open(github_output, "a", encoding="utf-8") as fh:
+                fh.write(f"has_missing={'true' if data['has_missing'] else 'false'}\n")
+                fh.write(f"missing_entries={summary['missing_entries']}\n")
+                fh.write(f"unique_missing_codepoints={summary['unique_missing_codepoints']}\n")
+                fh.write(f"targets_checked={summary['targets_checked']}\n")
+                fh.write(f"targets_failed={summary['targets_failed']}\n")
+
+        report_raw = os.environ.get("INPUT_REPORT_PATH", "").strip()
+        if report_raw:
+            report_path = Path(report_raw)
+            if report_path.exists() and any(p.exists() and os.path.samefile(report_path, p) for p in protected):
+                print(f"::error::report_path must not overwrite an audited input file: {report_raw}", file=sys.stderr)
+                sys.exit(2)
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(md_out, report_path)
+
+        step_summary = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+        if step_summary and md_out.is_file():
+            with open(step_summary, "a", encoding="utf-8") as fh:
+                fh.write(md_out.read_text(encoding="utf-8"))
+
+        fail_on_missing = os.environ.get("INPUT_FAIL_ON_MISSING", "true").strip().lower() == "true"
+        if ec == 1 and fail_on_missing:
+            print("::error::Missing webfont glyphs or CSS unicode-range exclusions detected.", file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+        PY
+        STEP_EC=$?
+        set -e
+        exit "$STEP_EC"

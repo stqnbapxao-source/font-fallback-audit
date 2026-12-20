@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "font-fallback-audit"
+version = "0.1.0"
+description = "Local i18n webfont diacritic and glyph fallback auditor for TTF/OTF/WOFF2 cmap tables, @font-face unicode-range CSS rules, and HTML/text files."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "StructMint" }]
+keywords = [
+    "webfont",
+    "fonts",
+    "i18n",
+    "diacritics",
+    "woff2",
+    "fonttools",
+    "css",
+    "unicode-range",
+    "github-action",
+    "cli",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Text Processing :: Fonts",
+]
+dependencies = [
+    "fonttools>=4.50,<5",
+    "brotli>=1.1,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+font-fallback-audit = "font_fallback_audit.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/stqnbapxao-source/font-fallback-audit"
+Repository = "https://github.com/stqnbapxao-source/font-fallback-audit"
+Issues = "https://github.com/stqnbapxao-source/font-fallback-audit/issues"
+Cloud = "https://stqnbapxao-source.github.io/structmint-blue-ocean-benchmarks/"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

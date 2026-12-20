@@ -1,0 +1,22 @@
+/* Clean split subset architecture for Vietnamese (latin + vietnamese patch WOFF2) */
+/* latin */
+@font-face {
+  font-family: "StructMint Sans";
+  font-style: normal;
+  font-weight: 400;
+  src: url("./demo-latin-subset.woff2") format("woff2");
+  unicode-range: U+0000-00FF;
+}
+
+/* vietnamese */
+@font-face {
+  font-family: "StructMint Sans";
+  font-style: normal;
+  font-weight: 400;
+  src: url("./demo-vi-patch.woff2") format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+1EA0-1EF9, U+20AB;
+}
+
+body {
+  font-family: "StructMint Sans", sans-serif;
+}

@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and test dependencies
+        run: python -m pip install --no-cache-dir ".[dev]"
+      - name: Run pytest suite
+        run: pytest -q
+      - name: Verify CLI subcommands and exit codes on synthetic fixtures
+        run: |
+          font-fallback-audit locales --format text | head -n 6
+          font-fallback-audit inspect examples/demo-i18n-complete.ttf --format json | head -n 10
+          font-fallback-audit css examples/demo-clean.css --locales vi --format markdown
+          set +e
+          font-fallback-audit css examples/demo-broken.css --locales vi,pl,tr --format markdown
+          BROKEN_EC=$?
+          font-fallback-audit font examples/demo-latin-subset.woff2 --locales invalid-xx
+          INVALID_EC=$?
+          set -e
+          test "$BROKEN_EC" -eq 1
+          test "$INVALID_EC" -eq 2
+
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke test composite GitHub Action on broken CSS fixture
+        id: demo_broken
+        uses: ./
+        with:
+          css: examples/demo-broken.css
+          locales: vi,pl,tr
+          fail_on_missing: "false"
+          report_path: /tmp/font-audit-broken.md
+      - name: Smoke test composite GitHub Action on clean CSS fixture
+        id: demo_clean
+        uses: ./
+        with:
+          css: examples/demo-clean.css
+          locales: vi
+          fail_on_missing: "true"
+          report_path: /tmp/font-audit-clean.md
+      - name: Assert Action outputs
+        run: |
+          test "${{ steps.demo_broken.outputs.has_missing }}" = "true"
+          test "${{ steps.demo_broken.outputs.targets_failed }}" = "6"
+          test "${{ steps.demo_broken.outputs.exit_code }}" = "1"
+          test -s /tmp/font-audit-broken.md
+          test "${{ steps.demo_clean.outputs.has_missing }}" = "false"
+          test "${{ steps.demo_clean.outputs.targets_failed }}" = "0"
+          test "${{ steps.demo_clean.outputs.exit_code }}" = "0"
+          test -s /tmp/font-audit-clean.md

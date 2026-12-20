@@ -1,0 +1,23 @@
+/* Intentional production failure demo:
+ * 1) Weight 400 links a complete i18n TTF yet truncates unicode-range to Latin-1.
+ * 2) Weight 700 declares wide unicode-range yet links a subsetted WOFF2 missing vi/pl/tr diacritics.
+ */
+@font-face {
+  font-family: "StructMint Sans";
+  font-style: normal;
+  font-weight: 400;
+  src: url("./demo-i18n-complete.ttf") format("truetype");
+  unicode-range: U+0000-00FF;
+}
+
+@font-face {
+  font-family: "StructMint Sans";
+  font-style: normal;
+  font-weight: 700;
+  src: url("./demo-latin-subset.woff2") format("woff2");
+  unicode-range: U+0000-024F, U+1E00-1EFF, U+20AB;
+}
+
+body {
+  font-family: "StructMint Sans", sans-serif;
+}
