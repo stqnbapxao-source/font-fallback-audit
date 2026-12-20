@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -40,7 +41,11 @@ class AuditCommand:
 
     @staticmethod
     def _add_check_options(parser: argparse.ArgumentParser) -> None:
-        """Attach shared locale, HTML/text input, formatting, and output options."""
+        """Attach shared locale, HTML/text input, formatting, and output options.
+
+        Args:
+            parser: Subcommand parser receiving the check options.
+        """
         parser.add_argument(
             "--locales",
             action="append",
@@ -76,7 +81,11 @@ class AuditCommand:
 
     @staticmethod
     def _add_output_options(parser: argparse.ArgumentParser) -> None:
-        """Attach shared format and output file arguments."""
+        """Attach shared format and output file arguments.
+
+        Args:
+            parser: Subcommand parser receiving `--format`, `--json`, and `--output`.
+        """
         parser.add_argument(
             "--format",
             choices=("text", "json", "markdown"),
@@ -98,7 +107,11 @@ class AuditCommand:
 
     @classmethod
     def _build_parser(cls) -> argparse.ArgumentParser:
-        """Build the argument parser with `audit`, `font`, `css`, `inspect`, and `locales`."""
+        """Build the argument parser with `audit`, `font`, `css`, `inspect`, and `locales`.
+
+        Returns:
+            Configured top-level `argparse.ArgumentParser`.
+        """
         parser = argparse.ArgumentParser(
             prog="font-fallback-audit",
             description="Local i18n webfont diacritic and @font-face fallback auditor.",
@@ -205,10 +218,13 @@ class AuditCommand:
             sys.stdout.write(text)
             return
 
-        if output.exists() and any(src.exists() and output.samefile(src) for src in protected):
-            raise InvalidAuditInputError(
-                f"Refusing to overwrite protected input file via --output: {output}"
-            )
+        output_real = os.path.realpath(os.path.abspath(str(output)))
+        for src in protected:
+            src_real = os.path.realpath(os.path.abspath(str(src)))
+            if output_real == src_real or (output.exists() and src.exists() and output.samefile(src)):
+                raise InvalidAuditInputError(
+                    f"Refusing to overwrite protected input file via --output: {output}"
+                )
 
         try:
             output.parent.mkdir(parents=True, exist_ok=True)
@@ -217,7 +233,14 @@ class AuditCommand:
             raise OSError(f"Cannot write output file {output}: {exc}") from exc
 
     def _resolve_checks(self, args: argparse.Namespace) -> tuple[tuple, tuple]:
-        """Resolve `--locales`, `--html`, `--text-file`, and `--text` into domain inputs."""
+        """Resolve `--locales`, `--html`, `--text-file`, and `--text` into domain inputs.
+
+        Args:
+            args: Parsed CLI namespace from `audit`, `font`, or `css`.
+
+        Returns:
+            Tuple of `(resolved_locale_specs, extracted_text_inventories)`.
+        """
         locales = ()
         if args.locales:
             raw_locales = [token for chunk in args.locales for token in chunk.split(",")]
@@ -235,7 +258,14 @@ class AuditCommand:
         return locales, tuple(extracted)
 
     def _merge_reports(self, reports: Sequence[AuditReport]) -> AuditReport:
-        """Merge font and CSS reports when `audit` receives both `--font` and `--css`."""
+        """Merge font and CSS reports when `audit` receives both `--font` and `--css`.
+
+        Args:
+            reports: Non-empty sequence of `AuditReport` objects.
+
+        Returns:
+            Combined `AuditReport` (or the single report if only one was produced).
+        """
         if len(reports) == 1:
             return reports[0]
         targets = tuple(target for rpt in reports for target in rpt.targets)

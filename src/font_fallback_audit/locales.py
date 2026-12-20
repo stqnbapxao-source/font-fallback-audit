@@ -24,7 +24,11 @@ def _vietnamese_diacritics() -> tuple[str, ...]:
     ordered: list[str] = []
 
     def add_char(ch: str) -> None:
-        """Append non-ASCII single-codepoint character if not already recorded."""
+        """Append non-ASCII single-codepoint character if not already recorded.
+
+        Args:
+            ch: Single Unicode character candidate.
+        """
         if ord(ch) > 127 and ch not in seen:
             seen.add(ch)
             ordered.append(ch)

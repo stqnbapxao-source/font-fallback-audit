@@ -205,9 +205,12 @@ runs:
         report_raw = os.environ.get("INPUT_REPORT_PATH", "").strip()
         if report_raw:
             report_path = Path(report_raw)
-            if report_path.exists() and any(p.exists() and os.path.samefile(report_path, p) for p in protected):
-                print(f"::error::report_path must not overwrite an audited input file: {report_raw}", file=sys.stderr)
-                sys.exit(2)
+            report_real = os.path.realpath(os.path.abspath(str(report_path)))
+            for p in protected:
+                p_real = os.path.realpath(os.path.abspath(str(p)))
+                if report_real == p_real or (report_path.exists() and p.exists() and os.path.samefile(report_path, p)):
+                    print(f"::error::report_path must not overwrite an audited input file: {report_raw}", file=sys.stderr)
+                    sys.exit(2)
             report_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(md_out, report_path)
 

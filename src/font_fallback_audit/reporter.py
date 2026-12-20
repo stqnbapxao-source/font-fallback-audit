@@ -15,12 +15,27 @@ from .models import (
 
 
 def _escape_md_cell(value: str) -> str:
-    """Escape pipe delimiters and collapse line breaks inside Markdown table cells."""
+    """Escape pipe delimiters and collapse line breaks inside Markdown table cells.
+
+    Args:
+        value: Raw cell text.
+
+    Returns:
+        Single-line Markdown-safe cell string.
+    """
     return " ".join(value.replace("|", r"\|").splitlines())
 
 
 def _sample_chars(target: TargetCheckResult, limit: int = 8) -> str:
-    """Format a compact readable sample of missing characters."""
+    """Format a compact readable sample of missing characters.
+
+    Args:
+        target: Evaluated target check result.
+        limit: Maximum number of sample characters to display inline.
+
+    Returns:
+        Formatted missing character summary or `"—"` when none are missing.
+    """
     if not target.missing:
         return "—"
     preview = ", ".join(item.char for item in target.missing[:limit])
@@ -31,7 +46,15 @@ def _sample_chars(target: TargetCheckResult, limit: int = 8) -> str:
 
 
 def _sample_ranges(target: TargetCheckResult, limit: int = 4) -> str:
-    """Format compact Unicode range spans with truncation indicator for tables."""
+    """Format compact Unicode range spans with truncation indicator for tables.
+
+    Args:
+        target: Evaluated target check result.
+        limit: Maximum number of Unicode range spans to display inline.
+
+    Returns:
+        Formatted codepoint ranges or `"—"` when clean.
+    """
     ranges = target.missing_ranges
     if not ranges:
         return "—"

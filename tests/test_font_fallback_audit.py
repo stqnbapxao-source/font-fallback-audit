@@ -586,8 +586,9 @@ def test_cli_samefile_output_guard_protects_all_inputs(
 
     symlink_font = tmp_path / "alias.woff2"
     symlink_font.symlink_to(font_file)
+    traversal_css = tmp_path / "newdir" / ".." / "styles.css"
 
-    for protected in (css_file, font_file, html_file, symlink_font):
+    for protected in (css_file, font_file, html_file, symlink_font, traversal_css):
         ec = main(
             [
                 "css",
@@ -602,6 +603,7 @@ def test_cli_samefile_output_guard_protects_all_inputs(
         assert ec == 2
         assert "Refusing to overwrite protected input file" in err
 
+    assert not (tmp_path / "newdir").exists()
     assert font_file.read_bytes() == font_bytes
     assert css_file.read_text(encoding="utf-8") == css_content
 

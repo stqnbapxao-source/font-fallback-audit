@@ -262,7 +262,15 @@ class FontFallbackAuditor:
         locales: Sequence[LocaleSpec],
         texts: Sequence[ExtractedText],
     ) -> None:
-        """Validate that at least one locale or text/HTML check target was requested."""
+        """Validate that at least one locale or text/HTML check target was requested.
+
+        Args:
+            locales: Resolved locale specifications.
+            texts: Extracted HTML/text character inventories.
+
+        Raises:
+            InvalidAuditInputError: If both `locales` and `texts` are empty.
+        """
         if not locales and not texts:
             raise InvalidAuditInputError(
                 "Specify at least one check via --locales, --html, --text-file, or --text."
@@ -273,7 +281,18 @@ class FontFallbackAuditor:
         doc: CssAuditDocument,
         family: str | None,
     ) -> tuple[FontFaceRule, ...]:
-        """Filter `@font-face` rules to a single requested family if specified."""
+        """Filter `@font-face` rules to a single requested family if specified.
+
+        Args:
+            doc: Parsed CSS audit document.
+            family: Optional `font-family` name filter.
+
+        Returns:
+            Matching tuple of `FontFaceRule` objects (or all rules if `family` is None).
+
+        Raises:
+            InvalidAuditInputError: If `family` does not match any `@font-face` rule.
+        """
         if not family:
             return doc.rules
         target = " ".join(family.casefold().split())
@@ -291,7 +310,15 @@ class FontFallbackAuditor:
         *,
         check_variants: bool,
     ) -> list[tuple[str, tuple[FontFaceRule, ...]]]:
-        """Group `@font-face` rules into logical font family or family/style/weight buckets."""
+        """Group `@font-face` rules into logical font family or family/style/weight buckets.
+
+        Args:
+            rules: Filtered sequence of `FontFaceRule` objects.
+            check_variants: When True, group by `(family, style, weight)`; otherwise by `family`.
+
+        Returns:
+            List of `(display_label, grouped_rules_tuple)` pairs in stylesheet order.
+        """
         grouped: dict[tuple[str, ...], list[FontFaceRule]] = {}
         for rule in rules:
             key = (
@@ -317,7 +344,15 @@ class FontFallbackAuditor:
         rules: tuple[FontFaceRule, ...],
         cp: int,
     ) -> tuple[bool, str]:
-        """Evaluate CSS `unicode-range` + binary `cmap` coverage and pinpoint cause if missing."""
+        """Evaluate CSS `unicode-range` + binary `cmap` coverage and pinpoint cause if missing.
+
+        Args:
+            rules: `@font-face` rules belonging to one family/variant bucket.
+            cp: Unicode scalar codepoint integer to evaluate.
+
+        Returns:
+            Tuple of `(is_covered, cause_if_missing)`.
+        """
         if any(rule.covers_effective(cp) for rule in rules):
             return True, ""
 
@@ -338,7 +373,14 @@ class FontFallbackAuditor:
 
     @staticmethod
     def _check_selector_family_declarations(doc: CssAuditDocument) -> list[str]:
-        """Warn when CSS selectors reference a custom primary font family lacking `@font-face`."""
+        """Warn when CSS selectors reference a custom primary font family lacking `@font-face`.
+
+        Args:
+            doc: Parsed CSS audit document.
+
+        Returns:
+            List of human-readable warning strings for unmatched primary `font-family` rules.
+        """
         declared = {rule.normalized_family for rule in doc.rules}
         warnings: list[str] = []
         for decl in doc.selector_declarations:
@@ -367,7 +409,22 @@ class FontFallbackAuditor:
         texts: Sequence[ExtractedText],
         diacritics_only: bool,
     ) -> list[TargetCheckResult]:
-        """Run all requested locale and text checks against one unified target classifier."""
+        """Run all requested locale and text checks against one unified target classifier.
+
+        Args:
+            target_label: Display label for the audited font, stack, or CSS family.
+            target_kind: Target category (`"font_file"`, `"font_stack"`, or `"css_family"`).
+            source_files: Inspected binary or CSS paths associated with the target.
+            available_codepoints: Union of mapped codepoints across inspected binaries.
+            has_gpos: True if any inspected binary defines an OpenType `GPOS` table.
+            classifier: Predicate returning `(is_covered, cause)` for a codepoint integer.
+            locales: Locale specifications to evaluate.
+            texts: Extracted HTML/text character inventories to evaluate.
+            diacritics_only: Skip basic ASCII checks for locale presets when True.
+
+        Returns:
+            List of `TargetCheckResult` outcomes, one per locale and per text inventory.
+        """
         results: list[TargetCheckResult] = []
 
         for spec in locales:
@@ -421,7 +478,23 @@ class FontFallbackAuditor:
         classifier: Callable[[int], tuple[bool, str]],
         raw_text: str,
     ) -> TargetCheckResult:
-        """Evaluate character items, building `MissingGlyph` entries and domain diagnostics."""
+        """Evaluate character items, building `MissingGlyph` entries and domain diagnostics.
+
+        Args:
+            items: Sequence of `(character, occurrence_count)` pairs to check.
+            target_label: Display label for the audited target.
+            target_kind: Target category (`"font_file"`, `"font_stack"`, or `"css_family"`).
+            check_name: Locale code or text source identifier.
+            check_kind: `"locale"` or `"text"`.
+            source_files: Inspected file paths for the target.
+            available_codepoints: Union of mapped codepoints across inspected binaries.
+            has_gpos: True when an OpenType `GPOS` table is present.
+            classifier: Predicate returning `(is_covered, cause)` for a codepoint integer.
+            raw_text: Raw extracted text used for NFD/NFC diagnostic checks.
+
+        Returns:
+            Populated `TargetCheckResult` for this target/check pair.
+        """
         missing: list[MissingGlyph] = []
         notes: list[str] = []
         cedilla_trap_noted = False

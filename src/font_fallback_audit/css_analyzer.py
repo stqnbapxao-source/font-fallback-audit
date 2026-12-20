@@ -85,7 +85,14 @@ def _split_top_level(text: str, separator: str) -> list[str]:
 
 
 def _strip_quotes(value: str) -> str:
-    """Remove matching outer single or double quotes from a CSS token."""
+    """Remove matching outer single or double quotes from a CSS token.
+
+    Args:
+        value: Raw CSS property token or family name.
+
+    Returns:
+        Trimmed string with matching outer quotes stripped.
+    """
     trimmed = value.strip()
     if len(trimmed) >= 2 and trimmed[0] == trimmed[-1] and trimmed[0] in {"'", '"'}:
         return trimmed[1:-1].strip()
@@ -250,7 +257,16 @@ def _collect_blocks(
 
 
 def _nearest_comment_hint(comments: dict[int, str], start: int, end: int) -> str:
-    """Find the closest non-empty comment immediately preceding an `@font-face` rule."""
+    """Find the closest non-empty comment immediately preceding an `@font-face` rule.
+
+    Args:
+        comments: Mapping from post-comment character offset to normalized comment text.
+        start: Start offset of the rule header candidate slice.
+        end: Offset of the opening brace `{` for the `@font-face` rule.
+
+    Returns:
+        Nearest comment text within 80 characters prior to `start`, or empty string.
+    """
     best_pos = -1
     best_hint = ""
     for pos, hint in comments.items():
@@ -418,7 +434,24 @@ class CssFontAnalyzer:
         binary_cache: dict[Path, FontMetadata],
         diagnostics: list[str],
     ) -> FontFaceRule:
-        """Parse one `@font-face` declaration block and resolve its primary font binary."""
+        """Parse one `@font-face` declaration block and resolve its primary font binary.
+
+        Args:
+            index: One-based declaration index in stylesheet order.
+            hint: Preceding CSS comment text if any.
+            body: Raw declaration body between `{` and `}`.
+            base_dir: Directory relative to which CSS `url(...)` paths resolve.
+            asset_root: Optional root directory for leading-slash `/fonts/...` URLs.
+            binary_cache: Cache of already-inspected local font binaries by resolved path.
+            diagnostics: Mutable list collecting non-fatal stylesheet warnings.
+
+        Returns:
+            Parsed `FontFaceRule` with effective `unicode-range` and optional `FontMetadata`.
+
+        Raises:
+            CssParseError: If `font-family`, `src`, or `unicode-range` is missing or malformed.
+            FontReadError: If a referenced local or `data:` font binary fails inspection.
+        """
         props: dict[str, str] = {}
         for decl in _split_top_level(body, ";"):
             item = decl.strip()
@@ -481,7 +514,23 @@ class CssFontAnalyzer:
         binary_cache: dict[Path, FontMetadata],
         diagnostics: list[str],
     ) -> tuple[str | None, str, FontMetadata | None, tuple[str, ...]]:
-        """Resolve local files, inline `data:` URIs, or remote URLs from `src:` candidates."""
+        """Resolve local files, inline `data:` URIs, or remote URLs from `src:` candidates.
+
+        Args:
+            rule_index: One-based `@font-face` index for diagnostic reporting.
+            family: Declared `font-family` name.
+            candidates: Comma-split `src:` entries in priority order.
+            base_dir: Stylesheet parent directory.
+            asset_root: Optional root directory for leading-slash URLs.
+            binary_cache: Cache of inspected local font binaries.
+            diagnostics: Mutable list collecting non-fatal notices.
+
+        Returns:
+            Tuple of `(resolved_source, source_kind, font_meta, local_fallbacks)`.
+
+        Raises:
+            FontReadError: If local `url(...)` targets are missing or unreadable.
+        """
         local_fallbacks: list[str] = []
         url_targets: list[str] = []
 
@@ -535,7 +584,19 @@ class CssFontAnalyzer:
         )
 
     def _inspect_data_uri(self, raw_url: str, *, family: str, rule_index: int) -> FontMetadata:
-        """Decode and inspect an inline base64 `data:` font URI."""
+        """Decode and inspect an inline base64 `data:` font URI.
+
+        Args:
+            raw_url: Raw `data:` URI string extracted from `url(...)`.
+            family: Declared `font-family` name for error context.
+            rule_index: One-based `@font-face` rule index.
+
+        Returns:
+            `FontMetadata` extracted from the decoded font payload.
+
+        Raises:
+            FontReadError: If the URI is not valid base64, exceeds 20 MB, or is not a valid font.
+        """
         match = _DATA_URI_RE.match(raw_url.strip())
         if not match:
             raise FontReadError(
@@ -556,7 +617,16 @@ class CssFontAnalyzer:
 
     @staticmethod
     def _resolve_local_path(raw_url: str, *, base_dir: Path, asset_root: Path | None) -> Path:
-        """Resolve a local CSS `url(...)` target safely against `base_dir` or `asset_root`."""
+        """Resolve a local CSS `url(...)` target safely against `base_dir` or `asset_root`.
+
+        Args:
+            raw_url: Raw relative, root-relative, or `file://` URL string.
+            base_dir: Directory of the stylesheet containing the declaration.
+            asset_root: Optional root directory for leading-slash paths.
+
+        Returns:
+            Resolved filesystem `Path`.
+        """
         stripped = raw_url.split("#", maxsplit=1)[0].split("?", maxsplit=1)[0]
         decoded = unquote(stripped.strip())
         if decoded.startswith("file://"):
@@ -569,13 +639,27 @@ class CssFontAnalyzer:
 
     @staticmethod
     def _normalize_style(raw_style: str) -> str:
-        """Normalize CSS `font-style` token."""
+        """Normalize CSS `font-style` token.
+
+        Args:
+            raw_style: Raw CSS `font-style` property value.
+
+        Returns:
+            Case-folded normalized style string (default `"normal"`).
+        """
         cleaned = " ".join(raw_style.casefold().split())
         return cleaned or "normal"
 
     @staticmethod
     def _normalize_weight(raw_weight: str) -> str:
-        """Normalize CSS `font-weight` keywords (`normal`/`bold`) and numeric ranges."""
+        """Normalize CSS `font-weight` keywords (`normal`/`bold`) and numeric ranges.
+
+        Args:
+            raw_weight: Raw CSS `font-weight` property value.
+
+        Returns:
+            Canonical weight string (`"400"`, `"700"`, numeric value, or variable range).
+        """
         cleaned = " ".join(raw_weight.casefold().split())
         if not cleaned or cleaned == "normal":
             return "400"
@@ -587,7 +671,14 @@ class CssFontAnalyzer:
     def _parse_selector_font_families(
         style_blocks: list[tuple[str, str]],
     ) -> list[CssFontFamilyDeclaration]:
-        """Extract `font-family` stack declarations from non-`@font-face` CSS selector rules."""
+        """Extract `font-family` stack declarations from non-`@font-face` CSS selector rules.
+
+        Args:
+            style_blocks: Sequence of `(selector, declaration_body)` tuples.
+
+        Returns:
+            List of parsed `CssFontFamilyDeclaration` instances.
+        """
         declarations: list[CssFontFamilyDeclaration] = []
         for selector, body in style_blocks:
             for decl in _split_top_level(body, ";"):
