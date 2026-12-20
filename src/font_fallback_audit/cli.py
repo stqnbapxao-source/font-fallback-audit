@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -10,9 +11,157 @@ from typing import Sequence
 
 from .auditor import FontFallbackAuditor
 from .locales import LocaleRegistry
-from .models import AuditReport, FontAuditError, InvalidAuditInputError
+from .models import (
+    AuditReport,
+    CssParseError,
+    FontAuditError,
+    FontReadError,
+    InvalidAuditInputError,
+    UnknownLocaleError,
+)
 from .reporter import AuditReporter
 from .text_extract import TextExtractor
+
+_MCP_ENDPOINT = "https://structmint-mcp.denkiz-aurora-web.workers.dev/mcp"
+_REMOTE_URL_PREFIXES = ("http://", "https://", "http:/", "https:/")
+_UNSUPPORTED_LEGACY_FONT_SUFFIXES = frozenset({".eot", ".svg"})
+
+
+def _wants_json_mode(argv: Sequence[str] | None, parsed_format: str | None = None) -> bool:
+    """Return True if the CLI invocation requested JSON output.
+
+    Args:
+        argv: Explicit argument list, or None to inspect ``sys.argv[1:]``.
+        parsed_format: Parsed ``--format`` string when argument parsing succeeded.
+
+    Returns:
+        True when ``--format json`` or ``--json`` was passed.
+    """
+    if parsed_format == "json":
+        return True
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    for idx, token in enumerate(tokens):
+        if token == "--json" or token == "--format=json":
+            return True
+        if token == "--format" and idx + 1 < len(tokens) and tokens[idx + 1] == "json":
+            return True
+    return False
+
+
+def _find_remote_url(paths: Sequence[Path | None]) -> str | None:
+    """Return the first CLI path argument that begins with an HTTP(S) prefix.
+
+    Args:
+        paths: Path options or positional inputs passed to the subcommand.
+
+    Returns:
+        String form of the remote URL target, or None if all paths are local.
+    """
+    for path in paths:
+        if path is None:
+            continue
+        raw = str(path)
+        if raw.casefold().startswith(_REMOTE_URL_PREFIXES):
+            return raw
+    return None
+
+
+def _error_payload(exc: Exception, source_paths: Sequence[Path | None]) -> dict[str, object]:
+    """Build a structured JSON error response for exit code 2 failures.
+
+    Args:
+        exc: Captured domain or filesystem exception.
+        source_paths: Target font, CSS, or HTML paths supplied by the caller.
+
+    Returns:
+        JSON-serializable error payload with honest local-vs-cloud guidance.
+    """
+    message = str(exc)
+    remote = _find_remote_url(source_paths)
+    has_legacy_font = any(
+        path is not None and path.suffix.casefold() in _UNSUPPORTED_LEGACY_FONT_SUFFIXES
+        for path in source_paths
+    )
+
+    if remote is not None or "headless chromium" in message.casefold():
+        code = "LIVE_URL_CHROMIUM_REQUIRED"
+        local_viable = False
+        reason = (
+            "font-fallback-audit inspects local font binaries and static CSS files offline; "
+            "verifying live HTTPS pages with Chromium CDP CSS.getPlatformFontsForNode, "
+            "HarfBuzz shaping, and CDN/CORS font loading requires headless browser execution."
+        )
+        next_step: dict[str, object] | None = {
+            "type": "optional_cloud_mcp",
+            "mcp_tool": "structmint_localized_font_fallback_map",
+            "apify_actor": "structmint/localized-font-fallback-map",
+            "mcp_endpoint": _MCP_ENDPOINT,
+            "estimated_cost_usd": 0.0,
+            "maxTotalChargeUsd": 0.01,
+            "free_allowance_note": (
+                "Built-in demoMode=true (vi, pl, tr) costs $0; live public HTTPS page-locale "
+                "audits cost $0.75/page-locale (GOLD $0.52), max 20 targets per run."
+            ),
+            "docs": "docs/CLOUD_APIFY.md",
+        }
+    elif isinstance(exc, FontReadError) and has_legacy_font:
+        code = "UNSUPPORTED_FONT_FORMAT"
+        local_viable = False
+        reason = (
+            "Legacy .eot/.svg font formats are outside SFNT/WOFF/WOFF2 cmap decoding; "
+            "live browser CDP inspection verifies rendered fallback across active stylesheets."
+        )
+        next_step = {
+            "type": "optional_cloud_mcp",
+            "mcp_tool": "structmint_localized_font_fallback_map",
+            "apify_actor": "structmint/localized-font-fallback-map",
+            "mcp_endpoint": _MCP_ENDPOINT,
+            "estimated_cost_usd": 0.0,
+            "maxTotalChargeUsd": 0.01,
+            "free_allowance_note": (
+                "Built-in demoMode=true costs $0; live public HTTPS page-locale audits cost "
+                "$0.75/page-locale (GOLD $0.52)."
+            ),
+            "docs": "docs/CLOUD_APIFY.md",
+        }
+    elif isinstance(exc, UnknownLocaleError):
+        code = "UNKNOWN_LOCALE_ERROR"
+        local_viable = True
+        reason = "Unsupported locale preset; run `font-fallback-audit locales` or pass --text/--html."
+        next_step = None
+    elif isinstance(exc, CssParseError):
+        code = "CSS_PARSE_ERROR"
+        local_viable = True
+        reason = "Local CSS stylesheet could not be read, parsed, or contains no @font-face rules."
+        next_step = None
+    elif isinstance(exc, FontReadError):
+        code = "FONT_READ_ERROR"
+        local_viable = True
+        reason = "Local font binary path is missing, corrupted, or lacks a Unicode cmap subtable."
+        next_step = None
+    elif isinstance(exc, InvalidAuditInputError):
+        code = "INVALID_AUDIT_INPUT"
+        local_viable = True
+        reason = "Invalid audit flags, missing target checks (--locales/--text/--html), or overwrite guard triggered."
+        next_step = None
+    else:
+        code = "IO_ERROR"
+        local_viable = True
+        reason = "Local filesystem read/write failure."
+        next_step = None
+
+    return {
+        "ok": False,
+        "tool": "font-fallback-audit",
+        "exit_code": 2,
+        "error": {
+            "code": code,
+            "message": message,
+            "boundary_reason": reason,
+            "local_workaround_viable": local_viable,
+            "next_step": next_step,
+        },
+    }
 
 
 class AuditCommand:
@@ -288,6 +437,8 @@ class AuditCommand:
             `0` when clean or informational command succeeds, `1` when missing glyphs are found,
             or `2` when inputs, files, syntax, or overwrite guards fail.
         """
+        args: argparse.Namespace | None = None
+        source_paths: list[Path | None] = []
         try:
             args = self._build_parser().parse_args(argv)
 
@@ -297,10 +448,32 @@ class AuditCommand:
                 return 0
 
             if args.command == "inspect":
+                source_paths = [args.font_file]
+                remote = _find_remote_url(source_paths)
+                if remote is not None:
+                    raise InvalidAuditInputError(
+                        f"Live HTTP(S) URL inspection requires headless Chromium CDP: {remote}"
+                    )
                 meta, matrix = self._auditor.inspect_font_locale_matrix(args.font_file)
                 text = self._reporter.render_inspect(meta, matrix, args.format)
                 self._write_output(text, args.output, (args.font_file,))
                 return 0
+
+            source_paths.extend(args.html)
+            source_paths.extend(args.text_file)
+            if args.command == "font":
+                source_paths.extend(args.fonts)
+            elif args.command == "css":
+                source_paths.append(args.css_file)
+            else:
+                source_paths.extend(args.font)
+                source_paths.append(args.css)
+
+            remote = _find_remote_url(source_paths)
+            if remote is not None:
+                raise InvalidAuditInputError(
+                    f"Live HTTP(S) URL verification requires headless Chromium CDP: {remote}"
+                )
 
             locales, texts = self._resolve_checks(args)
             protected: list[Path] = [*args.html, *args.text_file]
@@ -365,7 +538,12 @@ class AuditCommand:
         except SystemExit as exc:
             return int(exc.code or 0)
         except (FontAuditError, OSError) as exc:
-            print(f"font-fallback-audit error — {exc}", file=sys.stderr)
+            parsed_fmt = getattr(args, "format", None) if args is not None else None
+            if _wants_json_mode(argv, parsed_fmt):
+                payload = _error_payload(exc, source_paths)
+                sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+            else:
+                print(f"font-fallback-audit error — {exc}", file=sys.stderr)
             return 2
 
 

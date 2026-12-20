@@ -1,0 +1,13 @@
+interface:
+  display_name: "Font Fallback Audit"
+  short_description: "Offline webfont cmap & CSS unicode-range diacritic auditor ($0), with live CDP escalation on exit 2."
+  default_prompt: "Audit local font binaries or CSS @font-face rules with font-fallback-audit --format json; pause for confirmation if exit 2 requires live Chromium CDP."
+policy:
+  allow_implicit_invocation: true
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "structmint"
+      description: "Optional StructMint Remote MCP gateway for live Chromium CDP font verification when local audit exits 2 (local_workaround_viable=false) and user confirms maxTotalChargeUsd."
+      transport: "streamable_http"
+      url: "https://structmint-mcp.denkiz-aurora-web.workers.dev/mcp"

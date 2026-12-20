@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "font-fallback-audit"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local i18n webfont diacritic and glyph fallback auditor for TTF/OTF/WOFF2 cmap tables, @font-face unicode-range CSS rules, and HTML/text files."
 readme = "README.md"
 license = "MIT"

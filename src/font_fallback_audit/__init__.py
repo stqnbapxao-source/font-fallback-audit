@@ -38,7 +38,7 @@ from .text_extract import TextExtractor
 if TYPE_CHECKING:
     from .cli import AuditCommand, main
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 def __getattr__(name: str) -> Any:

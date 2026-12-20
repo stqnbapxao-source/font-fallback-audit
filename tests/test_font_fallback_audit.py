@@ -740,3 +740,71 @@ def test_action_yml_structure_and_injection_safety() -> None:
     assert len(step_runs) >= 2
     for script_body in step_runs:
         assert not re.search(r"\$\{\{\s*inputs\.", script_body)
+
+
+def test_json_error_diagnostics_on_remote_url_and_legacy_font(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Emit structured JSON next_step on remote HTTPS targets and .eot legacy fonts."""
+    assert main(["css", "https://example.com/styles.css", "--locales", "vi", "--format", "json"]) == 2
+    cap = capsys.readouterr()
+    assert cap.err == ""
+    payload = json.loads(cap.out)
+    assert payload["ok"] is False
+    assert payload["tool"] == "font-fallback-audit"
+    assert payload["exit_code"] == 2
+    assert payload["error"]["code"] == "LIVE_URL_CHROMIUM_REQUIRED"
+    assert payload["error"]["local_workaround_viable"] is False
+    nxt = payload["error"]["next_step"]
+    assert nxt["mcp_tool"] == "structmint_localized_font_fallback_map"
+    assert nxt["apify_actor"] == "structmint/localized-font-fallback-map"
+    assert nxt["mcp_endpoint"] == "https://structmint-mcp.denkiz-aurora-web.workers.dev/mcp"
+    assert nxt["maxTotalChargeUsd"] == 0.01
+    assert nxt["docs"] == "docs/CLOUD_APIFY.md"
+
+    eot_file = tmp_path / "legacy.eot"
+    eot_file.write_bytes(b"LP\x00\x00legacy-eot-binary")
+    assert main(["font", str(eot_file), "--locales", "vi", "--json"]) == 2
+    eot_cap = capsys.readouterr()
+    assert eot_cap.err == ""
+    eot_payload = json.loads(eot_cap.out)
+    assert eot_payload["error"]["code"] == "UNSUPPORTED_FONT_FORMAT"
+    assert eot_payload["error"]["local_workaround_viable"] is False
+
+    assert main(["font", str(tmp_path / "missing.woff2"), "--locales", "vi", "--format", "json"]) == 2
+    missing_cap = capsys.readouterr()
+    assert missing_cap.err == ""
+    missing_payload = json.loads(missing_cap.out)
+    assert missing_payload["error"]["code"] == "FONT_READ_ERROR"
+    assert missing_payload["error"]["local_workaround_viable"] is True
+    assert missing_payload["error"]["next_step"] is None
+
+
+def test_v011_agent_files_packaging_and_warning_free_cli() -> None:
+    """Verify v0.1.1 metadata, <2 KB AGENTS/CLAUDE docs, openai.yaml, pypi-publish, and -W error."""
+    import subprocess
+    import sys
+    import font_fallback_audit
+
+    assert font_fallback_audit.__version__ == "0.1.1"
+    for fname in ("AGENTS.md", "CLAUDE.md"):
+        fpath = REPO_ROOT / fname
+        assert fpath.is_file()
+        assert len(fpath.read_bytes()) < 2048
+
+    skill_md = REPO_ROOT / ".agents" / "skills" / "font-fallback-audit" / "SKILL.md"
+    openai_yaml = REPO_ROOT / ".agents" / "skills" / "font-fallback-audit" / "agents" / "openai.yaml"
+    pypi_yml = REPO_ROOT / ".github" / "workflows" / "pypi-publish.yml"
+    assert skill_md.is_file() and len(skill_md.read_text(encoding="utf-8").splitlines()) < 120
+    assert openai_yaml.is_file() and "structmint-mcp.denkiz-aurora-web.workers.dev/mcp" in openai_yaml.read_text(encoding="utf-8")
+    assert pypi_yml.is_file() and "pypa/gh-action-pypi-publish@release/v1" in pypi_yml.read_text(encoding="utf-8")
+
+    proc = subprocess.run(
+        [sys.executable, "-W", "error", "-m", "font_fallback_audit.cli", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert proc.stderr == ""
+
